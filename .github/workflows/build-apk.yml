@@ -4,7 +4,8 @@ name: Build Rashel Shop BD Admin APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   build:
@@ -15,7 +16,7 @@ jobs:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -24,10 +25,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
+      - name: Find Android SDK Manager
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          echo "Searching for Android SDK Manager..."
+          SDKMANAGER=$(find "$ANDROID_HOME" -type f -name sdkmanager | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: Android SDK Manager not found."
+            find "$ANDROID_HOME" -maxdepth 4 -type d || true
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "Found: $SDKMANAGER"
+
+      - name: Install Android SDK Packages
+        run: |
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
 
       - name: Create Android Project
         run: |
@@ -87,8 +102,7 @@ jobs:
               <uses-permission android:name="android.permission.INTERNET"/>
               <application
                   android:theme="@android:style/Theme.Material.Light.NoActionBar"
-                  android:label="Rashel Shop BD Admin"
-                  android:usesCleartextTraffic="false">
+                  android:label="Rashel Shop BD Admin">
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
@@ -110,7 +124,6 @@ jobs:
           import android.webkit.WebViewClient;
           import android.webkit.WebSettings;
           import android.view.View;
-          import android.view.Window;
 
           public class MainActivity extends Activity {
               private WebView webView;
@@ -118,7 +131,6 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  requestWindowFeature(Window.FEATURE_NO_TITLE);
 
                   webView = new WebView(this);
                   setContentView(webView);
@@ -131,6 +143,7 @@ jobs:
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
                   webView.loadUrl("https://rashelshopbdadminpanel.pages.dev");
               }
 
@@ -145,11 +158,13 @@ jobs:
           }
           EOF
 
-      - name: Build APK
-        uses: gradle/gradle-build-action@v3
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-          arguments: assembleDebug
+
+      - name: Build Android APK
+        run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
